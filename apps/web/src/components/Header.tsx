@@ -57,7 +57,7 @@ export function Header({
         className={`site-header ${scrolled ? "scrolled" : ""}`}
         role="banner"
       >
-        <a className="brand" href="#home" aria-label="Itsuki Studio home">
+        <a className="brand" href="/" aria-label="Itsuki Studio home">
           <img className="brand-mark" src={iconURL} alt="" aria-hidden="true" />
           <span>Itsuki Studio</span>
         </a>
@@ -77,16 +77,16 @@ export function Header({
           className={`main-nav ${menuOpen ? "open" : ""}`}
           aria-label="Main navigation"
         >
-          <a href="#collection" onClick={() => setMenuOpen(false)}>
+          <a href="/#shop" onClick={() => setMenuOpen(false)}>
             Shop
           </a>
-          <a href="#story" onClick={() => setMenuOpen(false)}>
+          <a href="/#about" onClick={() => setMenuOpen(false)}>
             About
           </a>
-          <a href="#journal" onClick={() => setMenuOpen(false)}>
-            Journal
+          <a href="/#custom" onClick={() => setMenuOpen(false)}>
+            Custom
           </a>
-          <a href="#contact" onClick={() => setMenuOpen(false)}>
+          <a href="/#contact" onClick={() => setMenuOpen(false)}>
             Contact
           </a>
         </nav>

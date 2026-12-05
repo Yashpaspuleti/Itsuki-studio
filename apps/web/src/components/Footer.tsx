@@ -7,7 +7,7 @@ export function Footer() {
       <div className="footer-inner">
         <div className="footer-top">
           <div className="footer-brand">
-            <a className="brand" href="#home" aria-label="Itsuki Studio home">
+            <a className="brand" href="/" aria-label="Itsuki Studio home">
               <img
                 className="brand-mark"
                 src={iconURL}
@@ -22,9 +22,9 @@ export function Footer() {
           <nav className="footer-nav" aria-label="Footer navigation">
             <p className="footer-heading">Explore</p>
             <div className="footer-nav-links">
-              <a href="#collection">Shop</a>
-              <a href="#story">About</a>
-              <a href="#journal">Journal</a>
+              <a href="/#shop">Shop</a>
+              <a href="/#about">About</a>
+              <a href="/#custom">Custom lamps</a>
               <a href="mailto:hello@itsukistudio.in">Contact</a>
             </div>
           </nav>

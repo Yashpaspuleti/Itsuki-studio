@@ -3,3 +3,7 @@ import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(() => cleanup());
+
+// jsdom has no layout, so scrolling is a no-op in tests.
+Element.prototype.scrollIntoView ??= () => {};
+window.scrollTo = () => {};

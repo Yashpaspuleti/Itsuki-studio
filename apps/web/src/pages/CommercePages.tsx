@@ -83,7 +83,7 @@ export function ProductPage() {
   return (
     <main className="commerce-page product-detail-page">
       <nav className="breadcrumbs">
-        <Link to="/">Home</Link> / <Link to="/#collection">Collection</Link> /{" "}
+        <Link to="/">Home</Link> / <Link to="/#shop">Collection</Link> /{" "}
         {product.name}
       </nav>
       <div className="product-detail-grid">
@@ -221,7 +221,7 @@ export function CartPage() {
       {items.length === 0 ? (
         <div className="empty-state">
           <p>Your bag is waiting for a little light.</p>
-          <Link className="primary-button" to="/#collection">
+          <Link className="primary-button" to="/#shop">
             Explore the collection
           </Link>
         </div>
@@ -395,7 +395,7 @@ export function CheckoutPage() {
     return (
       <main className="commerce-page">
         <h1>Your bag is empty.</h1>
-        <Link to="/#collection">Return to the collection</Link>
+        <Link to="/#shop">Return to the collection</Link>
       </main>
     );
   return (
@@ -498,7 +498,7 @@ export function OrdersPage() {
             No orders yet. Your first favorite might be waiting in the
             collection.
           </p>
-          <Link className="primary-button" to="/#collection">
+          <Link className="primary-button" to="/#shop">
             Explore lamps
           </Link>
         </div>

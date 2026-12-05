@@ -1,0 +1,782 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Instagram,
+  Lightbulb,
+  LightbulbOff,
+  Mail,
+  Menu,
+  MessageCircle,
+  Package,
+  Palette,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { CartDrawer } from "../components/CartDrawer";
+import { useCart } from "../context/store";
+import { formatPrice, products, type Product } from "../data/products";
+import iconURL from "../../public/images/itsuki-studio-is-icon.svg";
+import { BASE_COLOURS, BRAND, FAQS, SHADE_COLOURS, SIZES } from "./brand";
+import "./landing.css";
+
+const NAV = [
+  { id: "shop", label: "Shop" },
+  { id: "custom", label: "Custom" },
+  { id: "about", label: "About" },
+  { id: "contact", label: "Contact" },
+];
+
+const MARQUEE = [
+  "Made to order",
+  "Printed layer by layer",
+  "Your colours, your lamp",
+  "Hand-finished in our studio",
+  `Shipping ${BRAND.shipsTo}`,
+];
+
+/** Extra shop-card copy keyed by product id, so the shared catalogue stays untouched. */
+const STORY: Record<string, { mood: string; tone: string }> = {
+  "wave-lamp": { mood: "for slow evenings", tone: "#b79cf0" },
+  "geometric-lamp": { mood: "for reading corners", tone: "#f2c27b" },
+};
+
+/** Adds `is-visible` to every [data-reveal] element as it scrolls into view. */
+function useReveal() {
+  useEffect(() => {
+    const nodes = document.querySelectorAll<HTMLElement>(".itsuki [data-reveal]");
+    if (!("IntersectionObserver" in window)) {
+      nodes.forEach((node) => node.classList.add("is-visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        }),
+      { threshold: 0.15, rootMargin: "0px 0px -8% 0px" },
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, []);
+}
+
+/** Tracks which nav section is on screen and whether the page has scrolled. */
+function useScrollState() {
+  const [scrolled, setScrolled] = useState(false);
+  const [active, setActive] = useState("");
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+      const mid = window.innerHeight * 0.4;
+      let current = "";
+      for (const { id } of NAV) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= mid) current = id;
+      }
+      setActive(current);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return { scrolled, active };
+}
+
+/** Moves a soft light spot under the pointer: sets --mx / --my on the card. */
+function trackSpotlight(event: ReactMouseEvent<HTMLElement>) {
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+  el.style.setProperty("--my", `${event.clientY - rect.top}px`);
+}
+
+function Particles({ count = 22 }: { count?: number }) {
+  return (
+    <div className="it-particles" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <span
+          key={i}
+          style={
+            {
+              "--x": `${(i * 37) % 100}%`,
+              "--d": `${9 + ((i * 7) % 11)}s`,
+              "--delay": `${-((i * 1.7) % 12)}s`,
+              "--s": `${2 + (i % 3)}px`,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+export function LandingPage() {
+  const navigate = useNavigate();
+  const { items, count, add, remove } = useCart();
+  const { scrolled, active } = useScrollState();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [lightsOn, setLightsOn] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  useReveal();
+
+  // Custom-lamp builder
+  const [shape, setShape] = useState<Product>(products[0]);
+  const [shade, setShade] = useState<(typeof SHADE_COLOURS)[number]>(SHADE_COLOURS[0]);
+  const [base, setBase] = useState<(typeof BASE_COLOURS)[number]>(BASE_COLOURS[0]);
+  const [size, setSize] = useState<(typeof SIZES)[number]>(SIZES[1]);
+
+  // Contact form
+  const [form, setForm] = useState({ name: "", email: "", topic: "A lamp from the shop", message: "" });
+  const [sent, setSent] = useState(false);
+
+  // Newsletter
+  const [subscribed, setSubscribed] = useState(false);
+
+  useEffect(() => {
+    document.body.classList.toggle("it-lock", menuOpen);
+    return () => document.body.classList.remove("it-lock");
+  }, [menuOpen]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        setCartOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  // Arriving from another page with a link like /#shop: jump to that section.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const t = window.setTimeout(() => document.getElementById(id)?.scrollIntoView(), 80);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+  };
+
+  const addToBag = (product: Product) => {
+    add(product);
+    showToast(`${product.name} added to your bag`);
+  };
+
+  const buyNow = (product: Product) => {
+    add(product);
+    navigate("/cart");
+  };
+
+  const goTo = (id: string) => {
+    setMenuOpen(false);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const requestCustom = () => {
+    setForm((f) => ({
+      ...f,
+      topic: "A custom lamp",
+      message:
+        `Hi! I'd love a custom lamp:\n` +
+        `• Pattern: ${shape.name.replace(" Lamp", "")}\n` +
+        `• Shade colour: ${shade.name}\n` +
+        `• Base colour: ${base.name}\n` +
+        `• Size: ${size}\n\n` +
+        `It's for… `,
+    }));
+    goTo("contact");
+    window.setTimeout(() => document.getElementById("it-message")?.focus({ preventScroll: true }), 700);
+  };
+
+  const sendMessage = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const subject = `${form.topic} — ${form.name}`;
+    const body = `${form.message}\n\n— ${form.name} (${form.email})`;
+    window.location.href = `mailto:${BRAND.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    setSent(true);
+  };
+
+  const whatsappHref = BRAND.whatsapp
+    ? `https://wa.me/${BRAND.whatsapp}?text=${encodeURIComponent("Hi Itsuki Studio! I'd like to know more about your lamps.")}`
+    : "";
+
+  return (
+    <div className={`itsuki ${lightsOn ? "" : "lights-off"}`}>
+      <a className="it-skip" href="#shop">
+        Skip to the shop
+      </a>
+
+      {/* ───────── Header ───────── */}
+      <header className={`it-header ${scrolled ? "is-scrolled" : ""}`}>
+        <div className="it-header-bar">
+          <a className="it-brand" href="#top" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+            <img src={iconURL} alt="" aria-hidden="true" />
+            <span>
+              itsuki<em>studio</em>
+            </span>
+          </a>
+          <nav className="it-nav" aria-label="Main">
+            {NAV.map(({ id, label }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                className={active === id ? "is-active" : ""}
+                onClick={(e) => { e.preventDefault(); goTo(id); }}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="it-header-actions">
+            <button
+              type="button"
+              className="it-icon-btn it-bag-btn"
+              aria-label={`Open bag, ${count} ${count === 1 ? "item" : "items"}`}
+              onClick={() => setCartOpen(true)}
+            >
+              <ShoppingBag size={18} />
+              {count > 0 && <span className="it-bag-count">{count}</span>}
+            </button>
+            <button
+              type="button"
+              className="it-icon-btn it-menu-btn"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className={`it-mobile-menu ${menuOpen ? "is-open" : ""}`} aria-hidden={!menuOpen}>
+        {NAV.map(({ id, label }, i) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            tabIndex={menuOpen ? 0 : -1}
+            style={{ "--i": i } as CSSProperties}
+            onClick={(e) => { e.preventDefault(); goTo(id); }}
+          >
+            <small>0{i + 1}</small>
+            {label}
+          </a>
+        ))}
+      </div>
+
+      <main id="top">
+        {/* ───────── Hero ───────── */}
+        <section className="it-hero" aria-labelledby="it-hero-title">
+          <div className="it-hero-media">
+            <img src="/images/hero-lamps.jpg" alt="Two glowing Itsuki Studio lamps on a wooden table" />
+          </div>
+          <Particles />
+          <div className="it-hero-copy">
+            <p className="it-eyebrow it-rise" style={{ "--delay": "0.2s" } as CSSProperties}>
+              Custom 3D-printed lamps
+            </p>
+            <h1 id="it-hero-title" className="it-hero-title">
+              <span className="it-line"><span style={{ "--delay": "0.35s" } as CSSProperties}>Light, printed</span></span>{" "}
+              <span className="it-line"><span style={{ "--delay": "0.5s" } as CSSProperties}>for the way</span></span>{" "}
+              <span className="it-line"><span style={{ "--delay": "0.65s" } as CSSProperties}>you <em>live.</em></span></span>
+            </h1>
+            <p className="it-hero-sub it-rise" style={{ "--delay": "0.9s" } as CSSProperties}>
+              Sculptural lamps designed and printed layer by layer in our small studio — made to order, in the colours you choose.
+            </p>
+            <div className="it-hero-ctas it-rise" style={{ "--delay": "1.05s" } as CSSProperties}>
+              <a className="it-btn it-btn-primary" href="#shop" onClick={(e) => { e.preventDefault(); goTo("shop"); }}>
+                Shop the lamps <ArrowRight size={16} />
+              </a>
+              <a className="it-btn it-btn-ghost" href="#custom" onClick={(e) => { e.preventDefault(); goTo("custom"); }}>
+                Design your own
+              </a>
+            </div>
+            <p className="it-hero-note it-rise" style={{ "--delay": "1.2s" } as CSSProperties}>
+              <Sparkles size={14} /> From {formatPrice(Math.min(...products.map((p) => p.pricePaise)))} · Made to order in {BRAND.makeTime}
+            </p>
+          </div>
+          <button type="button" className="it-scroll" onClick={() => goTo("shop")} aria-label="Scroll to the shop">
+            <span className="it-scroll-track"><i /></span>
+            Scroll
+          </button>
+        </section>
+
+        {/* ───────── Marquee ───────── */}
+        <div className="it-marquee" aria-label={MARQUEE.join(", ")}>
+          <div className="it-marquee-track" aria-hidden="true">
+            {[0, 1].map((copy) =>
+              MARQUEE.map((item) => (
+                <span key={`${copy}-${item}`}>
+                  {item} <i>✦</i>
+                </span>
+              )),
+            )}
+          </div>
+        </div>
+
+        {/* ───────── Shop ───────── */}
+        <section id="shop" className="it-section it-shop" aria-labelledby="it-shop-title">
+          <div className="it-section-head" data-reveal>
+            <div>
+              <p className="it-eyebrow">The collection</p>
+              <h2 id="it-shop-title">
+                Objects of <em>light</em>
+              </h2>
+            </div>
+            <div className="it-shop-tools">
+              <p>Each lamp is printed for you, then hand-finished. Flip the lights to see them glow.</p>
+              <button
+                type="button"
+                className={`it-switch ${lightsOn ? "is-on" : ""}`}
+                aria-pressed={lightsOn}
+                onClick={() => setLightsOn((v) => !v)}
+              >
+                {lightsOn ? <Lightbulb size={16} /> : <LightbulbOff size={16} />}
+                Lights {lightsOn ? "on" : "off"}
+                <span className="it-switch-knob" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="it-stack">
+            {products.map((product, i) => {
+              const story = STORY[product.id];
+              return (
+                <article
+                  key={product.id}
+                  className="it-card"
+                  style={{ "--i": i, "--tone": story?.tone ?? "#f2c27b" } as CSSProperties}
+                  onMouseMove={trackSpotlight}
+                  data-reveal
+                >
+                  <div className="it-card-media">
+                    <img src={product.image} alt={product.alt} loading="lazy" />
+                    <span className="it-card-glow" aria-hidden="true" />
+                  </div>
+                  <div className="it-card-body">
+                    <div className="it-card-tags">
+                      <span className="it-tag it-tag-accent">Made to order</span>
+                      <span className="it-tag">0{i + 1}</span>
+                    </div>
+                    <h3>{product.name}</h3>
+                    <p className="it-card-tagline">
+                      {product.tagline} <em>{story?.mood}</em>
+                    </p>
+                    <p className="it-card-desc">{product.description}</p>
+                    <ul className="it-card-details">
+                      {product.details.map((d) => (
+                        <li key={d}>
+                          <Check size={14} /> {d}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="it-card-buy">
+                      <p className="it-price">{formatPrice(product.pricePaise)}</p>
+                      <button type="button" className="it-btn it-btn-primary" onClick={() => buyNow(product)}>
+                        Buy now
+                      </button>
+                      <button
+                        type="button"
+                        className="it-btn it-btn-ghost"
+                        aria-label={`Add ${product.name} to bag`}
+                        onClick={() => addToBag(product)}
+                      >
+                        <Plus size={16} /> Add to bag
+                      </button>
+                    </div>
+                    <p className="it-card-fine">
+                      <Palette size={14} /> Want it in another colour?{" "}
+                      <button type="button" className="it-link" onClick={() => { setShape(product); goTo("custom"); }}>
+                        Customise this lamp
+                      </button>
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <ul className="it-trust" data-reveal>
+            <li>
+              <Sparkles size={20} />
+              <strong>Made for you</strong>
+              <span>Printed after you order — never mass-produced</span>
+            </li>
+            <li>
+              <Package size={20} />
+              <strong>Packed with care</strong>
+              <span>Shipped {BRAND.shipsTo}, protected for the journey</span>
+            </li>
+            <li>
+              <ShieldCheck size={20} />
+              <strong>Secure checkout</strong>
+              <span>Pay safely online, tracked from studio to door</span>
+            </li>
+            <li>
+              <MessageCircle size={20} />
+              <strong>Talk to the maker</strong>
+              <span>Questions answered by the person who prints your lamp</span>
+            </li>
+          </ul>
+        </section>
+
+        {/* ───────── Custom builder ───────── */}
+        <section id="custom" className="it-section it-custom" aria-labelledby="it-custom-title">
+          <div className="it-custom-grid">
+            <div className="it-custom-preview" data-reveal>
+              <div
+                className="it-preview-frame"
+                style={{ "--shade": shade.hex, "--base": base.hex } as CSSProperties}
+              >
+                <span className="it-preview-halo" aria-hidden="true" />
+                <img key={shape.id} src={shape.image} alt={`${shape.name} preview`} />
+                <span className="it-preview-tint" aria-hidden="true" />
+                <span className="it-preview-base" aria-hidden="true" />
+              </div>
+              <p className="it-preview-caption">
+                {shape.name.replace(" Lamp", "")} · {shade.name} shade · {base.name} base · {size}
+              </p>
+            </div>
+
+            <div className="it-custom-controls" data-reveal>
+              <p className="it-eyebrow">Make it yours</p>
+              <h2 id="it-custom-title">
+                Your lamp, <em>your colours</em>
+              </h2>
+              <p className="it-lead">
+                Every Itsuki lamp can be printed in the shade and base you want. Build it here and we'll reply with a quote and a preview — no commitment.
+              </p>
+
+              <fieldset className="it-field">
+                <legend>Pattern</legend>
+                <div className="it-chips">
+                  {products.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`it-chip ${shape.id === p.id ? "is-selected" : ""}`}
+                      aria-pressed={shape.id === p.id}
+                      onClick={() => setShape(p)}
+                    >
+                      {p.name.replace(" Lamp", "")}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="it-field">
+                <legend>
+                  Shade colour <span>{shade.name}</span>
+                </legend>
+                <div className="it-swatches">
+                  {SHADE_COLOURS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`it-swatch ${shade.id === c.id ? "is-selected" : ""}`}
+                      style={{ "--c": c.hex } as CSSProperties}
+                      aria-label={`${c.name} shade`}
+                      aria-pressed={shade.id === c.id}
+                      onClick={() => setShade(c)}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="it-field">
+                <legend>
+                  Base colour <span>{base.name}</span>
+                </legend>
+                <div className="it-swatches">
+                  {BASE_COLOURS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`it-swatch ${base.id === c.id ? "is-selected" : ""}`}
+                      style={{ "--c": c.hex } as CSSProperties}
+                      aria-label={`${c.name} base`}
+                      aria-pressed={base.id === c.id}
+                      onClick={() => setBase(c)}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="it-field">
+                <legend>Size</legend>
+                <div className="it-chips">
+                  {SIZES.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`it-chip ${size === s ? "is-selected" : ""}`}
+                      aria-pressed={size === s}
+                      onClick={() => setSize(s)}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <button type="button" className="it-btn it-btn-primary it-btn-wide" onClick={requestCustom}>
+                Request this lamp <ArrowRight size={16} />
+              </button>
+              <p className="it-fine">Preview colours are indicative. Have a totally different idea? Tell us in the message.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── About ───────── */}
+        <section id="about" className="it-section it-about" aria-labelledby="it-about-title">
+          <div className="it-about-intro" data-reveal>
+            <p className="it-eyebrow">Our story</p>
+            <h2 id="it-about-title">
+              A small studio, <em>one layer</em> at a time.
+            </h2>
+          </div>
+
+          <div className="it-about-grid">
+            <div className="it-about-image" data-reveal>
+              <img src="/images/geometric-lamp.jpg" alt="Geometric Itsuki lamp glowing warmly" loading="lazy" />
+              <figure className="it-quote">
+                <blockquote>“Light changes how a room feels. We print lamps that make yours feel like home.”</blockquote>
+                <figcaption>— Founder, {BRAND.name}</figcaption>
+              </figure>
+            </div>
+            <div className="it-about-text" data-reveal>
+              <p className="it-lead">
+                {BRAND.name} began with a single printer and a simple idea: a lamp should be as personal as the room it lights.
+              </p>
+              <p>
+                Every design starts as a sketch, becomes a digital model, and is then printed layer by layer in {BRAND.material}. The fine ridges
+                and patterns you see are the printing itself — they catch the light and scatter it into a soft, warm glow that a plain shade never
+                could.
+              </p>
+              <p>
+                Because we're small, nothing sits in a warehouse. Your lamp is printed when you order it, finished by hand, and checked under the
+                light before it's packed.
+              </p>
+            </div>
+          </div>
+
+          <ol className="it-process">
+            {[
+              { t: "Design", d: "Each form is drawn and modelled in-house, tuned for how light passes through it." },
+              { t: "Print", d: `Printed layer by layer in ${BRAND.material}, often over many hours.` },
+              { t: "Finish", d: "Supports removed, edges cleaned and the electrics fitted by hand." },
+              { t: "Deliver", d: `Tested, packed with care and on its way ${BRAND.shipsTo}.` },
+            ].map((step, i) => (
+              <li key={step.t} data-reveal style={{ "--i": i } as CSSProperties}>
+                <span className="it-process-num">0{i + 1}</span>
+                <h3>{step.t}</h3>
+                <p>{step.d}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* ───────── FAQ ───────── */}
+        <section className="it-section it-faq" aria-labelledby="it-faq-title">
+          <div className="it-faq-grid">
+            <div data-reveal>
+              <p className="it-eyebrow">Good to know</p>
+              <h2 id="it-faq-title">
+                Before you <em>order</em>
+              </h2>
+            </div>
+            <div className="it-faq-list" data-reveal>
+              {FAQS.map((f) => (
+                <details key={f.q}>
+                  <summary>
+                    {f.q}
+                    <Plus size={18} aria-hidden="true" />
+                  </summary>
+                  <p>{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Contact ───────── */}
+        <section id="contact" className="it-section it-contact" aria-labelledby="it-contact-title">
+          <Particles count={14} />
+          <div className="it-contact-grid">
+            <div className="it-contact-info" data-reveal>
+              <p className="it-eyebrow">Contact</p>
+              <h2 id="it-contact-title">
+                Let's make <em>something glow</em>
+              </h2>
+              <p className="it-lead">
+                A question about a lamp, a custom idea, or a gift for someone special — write to us. You'll hear back from the maker, usually within a
+                day.
+              </p>
+              <div className="it-contact-links">
+                <a href={`mailto:${BRAND.email}`}>
+                  <Mail size={18} /> {BRAND.email}
+                </a>
+                {whatsappHref && (
+                  <a href={whatsappHref} target="_blank" rel="noreferrer">
+                    <MessageCircle size={18} /> Chat on WhatsApp
+                  </a>
+                )}
+                <a href={BRAND.instagram} target="_blank" rel="noreferrer">
+                  <Instagram size={18} /> Follow the studio <ArrowUpRight size={14} />
+                </a>
+              </div>
+            </div>
+
+            <form className="it-form" onSubmit={sendMessage} data-reveal>
+              <div className="it-form-row">
+                <label>
+                  <span>Name</span>
+                  <input
+                    required
+                    autoComplete="name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>Email</span>
+                  <input
+                    required
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                </label>
+              </div>
+              <label>
+                <span>I'm interested in</span>
+                <select value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })}>
+                  <option>A lamp from the shop</option>
+                  <option>A custom lamp</option>
+                  <option>A gift or bulk order</option>
+                  <option>Something else</option>
+                </select>
+              </label>
+              <label>
+                <span>Message</span>
+                <textarea
+                  id="it-message"
+                  required
+                  rows={5}
+                  value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })}
+                />
+              </label>
+              <button type="submit" className="it-btn it-btn-primary it-btn-wide">
+                Send message <ArrowRight size={16} />
+              </button>
+              {sent && (
+                <p className="it-form-sent" role="status">
+                  Your email app should open with the message ready to send. If it doesn't, write to {BRAND.email}.
+                </p>
+              )}
+            </form>
+          </div>
+        </section>
+      </main>
+
+      {/* ───────── Footer ───────── */}
+      <footer className="it-footer">
+        <div className="it-footer-top">
+          <div>
+            <p className="it-footer-big">
+              Making rooms a little <em>warmer</em>, one lamp at a time.
+            </p>
+            <form
+              className="it-news"
+              onSubmit={(e) => { e.preventDefault(); setSubscribed(true); }}
+            >
+              <label htmlFor="it-news-email">Studio notes — new designs and first looks</label>
+              <div>
+                <input id="it-news-email" type="email" required placeholder="Your email" autoComplete="email" />
+                <button type="submit" aria-label="Subscribe">
+                  <ArrowRight size={18} />
+                </button>
+              </div>
+              {subscribed && <p role="status">Thank you — you're on the list.</p>}
+            </form>
+          </div>
+          <nav aria-label="Footer">
+            <p>Explore</p>
+            {NAV.map(({ id, label }) => (
+              <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); goTo(id); }}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div>
+            <p>Connect</p>
+            <a href={`mailto:${BRAND.email}`}>Email</a>
+            <a href={BRAND.instagram} target="_blank" rel="noreferrer">Instagram</a>
+            {whatsappHref && <a href={whatsappHref} target="_blank" rel="noreferrer">WhatsApp</a>}
+          </div>
+        </div>
+        <div className="it-footer-word" aria-hidden="true">itsuki</div>
+        <div className="it-footer-bottom">
+          <span>© {new Date().getFullYear()} {BRAND.name}</span>
+          <span>Designed &amp; 3D-printed · Made to order</span>
+        </div>
+      </footer>
+
+      {/* ───────── Floating bag bar ───────── */}
+      <div className={`it-bagbar ${count > 0 ? "is-visible" : ""}`} aria-hidden={count === 0}>
+        <span>
+          <ShoppingBag size={16} /> {count} in your bag
+        </span>
+        <button type="button" tabIndex={count > 0 ? 0 : -1} onClick={() => navigate("/cart")}>
+          Checkout <ArrowRight size={15} />
+        </button>
+      </div>
+
+      {toast && (
+        <div className="it-toast" role="status" aria-live="polite">
+          <Check size={16} /> {toast}
+          <button type="button" onClick={() => setCartOpen(true)}>
+            View bag
+          </button>
+        </div>
+      )}
+
+      <CartDrawer
+        open={cartOpen}
+        cart={items.map((line) => ({ ...line.product, quantity: line.quantity }))}
+        cartCount={count}
+        onClose={() => setCartOpen(false)}
+        onRemove={remove}
+        onCheckout={() => navigate("/cart")}
+      />
+    </div>
+  );
+}
