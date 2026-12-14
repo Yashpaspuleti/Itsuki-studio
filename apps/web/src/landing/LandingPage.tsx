@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
 } from "react";
 import {
   ArrowRight,
@@ -57,10 +58,45 @@ function orderLink(message: string): string {
   return BRAND.instagram;
 }
 
-/** Adds `is-visible` to every [data-reveal] element as it scrolls into view. */
+function hexToRgb01(hex: string): [number, number, number] {
+  const v = hex.replace("#", "");
+  return [parseInt(v.slice(0, 2), 16) / 255, parseInt(v.slice(2, 4), 16) / 255, parseInt(v.slice(4, 6), 16) / 255];
+}
+
+/**
+ * Live-tints the "Shade" and "Base" materials baked into a product's .glb file to match the
+ * colours picked in the builder, instead of needing a separately-exported model per colour.
+ * The "transparent" shade option also switches the shade material to alpha-blended glass.
+ */
+function tintModel(el: { model?: { materials?: any[] } } | null | undefined, shadeId: string, shadeHex: string, baseHex: string) {
+  const materials = el?.model?.materials;
+  if (!materials) return;
+  for (const material of materials) {
+    if (material.name === "Shade") {
+      const alpha = shadeId === "transparent" ? 0.35 : 1;
+      material.pbrMetallicRoughness?.setBaseColorFactor([...hexToRgb01(shadeHex), alpha]);
+      material.setAlphaMode?.(shadeId === "transparent" ? "BLEND" : "OPAQUE");
+    } else if (material.name === "Base") {
+      material.pbrMetallicRoughness?.setBaseColorFactor([...hexToRgb01(baseHex), 1]);
+    }
+  }
+}
+
+/**
+ * Adds `is-visible` to every [data-reveal] element as it scrolls into view, staggering
+ * elements that share a parent so a section's children cascade in rather than popping
+ * in all at once.
+ */
 function useReveal() {
   useEffect(() => {
     const nodes = document.querySelectorAll<HTMLElement>(".itsuki [data-reveal]");
+    const counts = new Map<Element | null, number>();
+    nodes.forEach((node) => {
+      const parent = node.parentElement;
+      const i = counts.get(parent) ?? 0;
+      counts.set(parent, i + 1);
+      node.style.setProperty("--reveal-delay", `${Math.min(i, 5) * 70}ms`);
+    });
     if (!("IntersectionObserver" in window)) {
       nodes.forEach((node) => node.classList.add("is-visible"));
       return;
@@ -78,6 +114,31 @@ function useReveal() {
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
   }, []);
+}
+
+/**
+ * Drives a `--parallax-y` CSS variable on an element from scroll position, rAF-throttled,
+ * so background media can drift slower than the page for a bit of depth while scrolling.
+ */
+function useParallax(ref: RefObject<HTMLElement | null>, strength = 0.25, max = 200) {
+  useEffect(() => {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const el = ref.current;
+      if (el) el.style.setProperty("--parallax-y", `${Math.min(window.scrollY * strength, max)}px`);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [ref, strength, max]);
 }
 
 /** Tracks which nav section is on screen and whether the page has scrolled. */
@@ -100,6 +161,29 @@ function useScrollState() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   return { scrolled, active };
+}
+
+/**
+ * True while the page is at rest (not actively being scrolled) — goes false the instant a
+ * scroll event fires and flips back to true ~160ms after scrolling stops. Used to keep the
+ * floating "Order on WhatsApp" bar out of the way while the page is moving.
+ */
+function useAtRest() {
+  const [atRest, setAtRest] = useState(true);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const onScroll = () => {
+      setAtRest(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setAtRest(true), 160);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      clearTimeout(timer);
+    };
+  }, []);
+  return atRest;
 }
 
 /** Moves a soft light spot under the pointer: sets --mx / --my on the card. */
@@ -131,13 +215,16 @@ function Particles({ count = 22 }: { count?: number }) {
 }
 
 /**
- * A product photo that can flip to an interactive 3D model when `product.model`
- * (a path to a .glb/.gltf file, e.g. "/models/akari.glb") is set. Until a model
- * file is added for a lamp, only the photo is shown — the button stays hidden.
+ * The interactive 3D model when `product.model` (a path to a .glb file, e.g.
+ * "/models/akari.glb") is set — shown by default, with a photo carousel one tap away.
+ * Until a model file exists for a lamp, only the photo carousel is shown and the toggle stays hidden.
  */
 function ProductMedia({ product, alt }: { product: Product; alt: string }) {
-  const [view3d, setView3d] = useState(false);
+  const [view3d, setView3d] = useState(!!product.model);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const showModel = view3d && !!product.model;
+  const gallery = product.gallery && product.gallery.length ? product.gallery : [product.image];
+
   return (
     <>
       {showModel ? (
@@ -151,7 +238,42 @@ function ProductMedia({ product, alt }: { product: Product; alt: string }) {
           style={{ width: "100%", height: "100%", background: "transparent" } as CSSProperties}
         />
       ) : (
-        <img src={product.image} alt={alt} loading="lazy" />
+        <>
+          <img src={gallery[photoIndex]} alt={alt} loading="lazy" />
+          {gallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="it-carousel-arrow it-carousel-prev"
+                aria-label="Previous photo"
+                onClick={() => setPhotoIndex((i) => (i - 1 + gallery.length) % gallery.length)}
+              >
+                <ArrowRight size={16} style={{ transform: "rotate(180deg)" }} />
+              </button>
+              <button
+                type="button"
+                className="it-carousel-arrow it-carousel-next"
+                aria-label="Next photo"
+                onClick={() => setPhotoIndex((i) => (i + 1) % gallery.length)}
+              >
+                <ArrowRight size={16} />
+              </button>
+              <div className="it-carousel-dots" role="tablist" aria-label="Photo">
+                {gallery.map((src, i) => (
+                  <button
+                    key={src}
+                    type="button"
+                    role="tab"
+                    className={i === photoIndex ? "is-active" : ""}
+                    aria-selected={i === photoIndex}
+                    aria-label={`Photo ${i + 1}`}
+                    onClick={() => setPhotoIndex(i)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </>
       )}
       {product.model && (
         <button
@@ -170,18 +292,52 @@ function ProductMedia({ product, alt }: { product: Product; alt: string }) {
 
 export function LandingPage() {
   const { scrolled, active } = useScrollState();
+  const atRest = useAtRest();
   const [menuOpen, setMenuOpen] = useState(false);
   const [lightsOn, setLightsOn] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   useReveal();
 
+  // Hide the floating order bar once the footer (which repeats the same WhatsApp link) comes into view.
+  const footerRef = useRef<HTMLElement>(null);
+  const [footerVisible, setFooterVisible] = useState(false);
+  useEffect(() => {
+    const el = footerRef.current;
+    if (!el || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(([entry]) => setFooterVisible(entry.isIntersecting), {
+      rootMargin: "0px 0px -35% 0px",
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const bagbarVisible = atRest && !footerVisible;
+
+  const heroMediaRef = useRef<HTMLDivElement>(null);
+  useParallax(heroMediaRef, 0.18, 160);
+
   // Custom-lamp builder
   const [shape, setShape] = useState<Product>(products[0]);
   const [shade, setShade] = useState<(typeof SHADE_COLOURS)[number]>(SHADE_COLOURS[0]);
   const [base, setBase] = useState<(typeof BASE_COLOURS)[number]>(BASE_COLOURS[0]);
   const [size, setSize] = useState<(typeof SIZES)[number]>(SIZES[1]);
-  const [customView3d, setCustomView3d] = useState(false);
+  const [customView3d, setCustomView3d] = useState(!!products[0].model);
+  const previewModelRef = useRef<any>(null);
+
+  // Switching pattern: default to the 3D view when that lamp has a model, else the photo.
+  useEffect(() => {
+    setCustomView3d(!!shape.model);
+  }, [shape]);
+
+  // Keep the 3D preview's shade/base materials in sync with the colour pickers.
+  useEffect(() => {
+    const el = previewModelRef.current;
+    if (!el) return;
+    const apply = () => tintModel(el, shade.id, shade.hex, base.hex);
+    apply();
+    el.addEventListener("load", apply);
+    return () => el.removeEventListener("load", apply);
+  }, [shade, base, shape]);
 
   // Contact form
   const [form, setForm] = useState({ name: "", email: "", topic: "A lamp from the shop", message: "" });
@@ -323,7 +479,7 @@ export function LandingPage() {
       <main id="top">
         {/* ───────── Hero ───────── */}
         <section className="it-hero" aria-labelledby="it-hero-title">
-          <div className="it-hero-media">
+          <div className="it-hero-media" ref={heroMediaRef}>
             <img src="/images/hero-lamps.jpg" alt="Two glowing Itsuki Studio lamps on a wooden table" />
           </div>
           <Particles />
@@ -479,6 +635,8 @@ export function LandingPage() {
                 <span className="it-preview-halo" aria-hidden="true" />
                 {customView3d && shape.model ? (
                   <model-viewer
+                    key={shape.id}
+                    ref={previewModelRef}
                     src={shape.model}
                     alt={`${shape.name} 3D preview`}
                     camera-controls
@@ -759,7 +917,7 @@ export function LandingPage() {
       </main>
 
       {/* ───────── Footer ───────── */}
-      <footer className="it-footer">
+      <footer className="it-footer" ref={footerRef}>
         <div className="it-footer-top">
           <div>
             <p className="it-footer-big">
@@ -803,7 +961,7 @@ export function LandingPage() {
       </footer>
 
       {/* ───────── Floating order bar ───────── */}
-      <div className="it-bagbar is-visible">
+      <div className={`it-bagbar ${bagbarVisible ? "is-visible" : ""}`}>
         <span>
           <MessageCircle size={16} /> Order on WhatsApp
         </span>

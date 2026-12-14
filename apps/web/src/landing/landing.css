@@ -65,12 +65,18 @@ body.it-lock {
   line-height: 1.04;
   color: inherit;
   font-family: var(--sans);
+  text-wrap: balance;
 }
 .itsuki :where(em) {
   font-family: var(--serif);
   font-style: italic;
   font-weight: 400;
   letter-spacing: 0.005em;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+}
+.itsuki :where(p) {
+  text-wrap: pretty;
 }
 .itsuki h2 {
   font-size: clamp(2.4rem, 5.4vw, 4.6rem);
@@ -355,10 +361,12 @@ body.it-lock {
 }
 .it-hero-media img {
   width: 100%;
-  height: 100%;
+  height: calc(100% + 160px);
   object-fit: cover;
   object-position: 78% 50%;
   animation: it-breathe 2.6s var(--ease) both;
+  transform: translate3d(0, calc(var(--parallax-y, 0px) * -1), 0);
+  will-change: transform;
 }
 .it-hero-media::after {
   content: "";
@@ -711,6 +719,7 @@ body.it-lock {
   font-size: 1.9rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   margin-right: auto !important;
 }
 .it-card-fine {
@@ -1296,7 +1305,7 @@ body.it-lock {
 .it-bagbar {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: flex;
   align-items: center;
@@ -1363,8 +1372,9 @@ body.it-lock {
 /* ───────── Scroll reveal ───────── */
 .itsuki [data-reveal] {
   opacity: 0;
-  transform: translateY(40px);
-  transition: opacity 1s var(--ease), transform 1s var(--ease);
+  transform: translateY(44px) scale(0.975);
+  transition: opacity 0.9s var(--ease), transform 0.9s var(--ease);
+  transition-delay: var(--reveal-delay, 0ms);
 }
 .itsuki [data-reveal].is-visible {
   opacity: 1;
@@ -1528,6 +1538,23 @@ body.it-lock {
     width: calc(100% - 24px);
     justify-content: space-between;
   }
+  .it-footer-word {
+    font-size: clamp(4.5rem, 24vw, 10rem);
+    margin: clamp(32px, 7vw, 60px) auto 16px;
+  }
+  .it-footer {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+  .it-carousel-arrow {
+    width: 32px;
+    height: 32px;
+  }
+  .it-carousel-prev {
+    left: 8px;
+  }
+  .it-carousel-next {
+    right: 8px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1594,4 +1621,67 @@ body.it-lock {
 }
 model-viewer {
   --poster-color: transparent;
+}
+
+/* ───────── Product card photo carousel ───────── */
+.it-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(20, 16, 12, 0.45);
+  color: var(--paper);
+  opacity: 0.55;
+  transition: opacity 0.25s, background 0.25s;
+}
+.it-carousel-arrow:hover {
+  opacity: 1;
+}
+/* On devices with a real pointer, keep the card clean until it's hovered. */
+@media (hover: hover) and (pointer: fine) {
+  .it-carousel-arrow {
+    opacity: 0;
+  }
+  .it-card-media:hover .it-carousel-arrow {
+    opacity: 1;
+  }
+}
+.it-carousel-arrow:hover {
+  background: rgba(20, 16, 12, 0.75);
+}
+.it-carousel-prev {
+  left: 14px;
+}
+.it-carousel-next {
+  right: 14px;
+}
+.it-carousel-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+  z-index: 4;
+  display: flex;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.35);
+  backdrop-filter: blur(6px);
+}
+.it-carousel-dots button {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 246, 235, 0.5);
+  transition: background 0.25s, transform 0.25s;
+}
+.it-carousel-dots button.is-active {
+  background: var(--paper);
+  transform: scale(1.3);
 }
