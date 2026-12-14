@@ -6,11 +6,12 @@ import {
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   ArrowUpRight,
+  Box,
   Check,
+  Image as ImageIcon,
   Instagram,
   Lightbulb,
   LightbulbOff,
@@ -21,12 +22,9 @@ import {
   Palette,
   Plus,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
   X,
 } from "lucide-react";
-import { CartDrawer } from "../components/CartDrawer";
-import { useCart } from "../context/store";
 import { formatPrice, products, type Product } from "../data/products";
 import iconURL from "../../public/images/itsuki-studio-is-icon.svg";
 import { BASE_COLOURS, BRAND, FAQS, SHADE_COLOURS, SIZES } from "./brand";
@@ -49,9 +47,15 @@ const MARQUEE = [
 
 /** Extra shop-card copy keyed by product id, so the shared catalogue stays untouched. */
 const STORY: Record<string, { mood: string; tone: string }> = {
-  "wave-lamp": { mood: "for slow evenings", tone: "#b79cf0" },
-  "geometric-lamp": { mood: "for reading corners", tone: "#f2c27b" },
+  "kumo-lamp": { mood: "for slow evenings", tone: "#b79cf0" },
+  "akari-lamp": { mood: "for reading corners", tone: "#f2c27b" },
 };
+
+/** A WhatsApp chat link pre-filled with a message about this lamp. Falls back to Instagram if no number is set. */
+function orderLink(message: string): string {
+  if (BRAND.whatsapp) return `https://wa.me/${BRAND.whatsapp}?text=${encodeURIComponent(message)}`;
+  return BRAND.instagram;
+}
 
 /** Adds `is-visible` to every [data-reveal] element as it scrolls into view. */
 function useReveal() {
@@ -126,12 +130,47 @@ function Particles({ count = 22 }: { count?: number }) {
   );
 }
 
+/**
+ * A product photo that can flip to an interactive 3D model when `product.model`
+ * (a path to a .glb/.gltf file, e.g. "/models/akari.glb") is set. Until a model
+ * file is added for a lamp, only the photo is shown — the button stays hidden.
+ */
+function ProductMedia({ product, alt }: { product: Product; alt: string }) {
+  const [view3d, setView3d] = useState(false);
+  const showModel = view3d && !!product.model;
+  return (
+    <>
+      {showModel ? (
+        <model-viewer
+          src={product.model}
+          alt={alt}
+          camera-controls
+          auto-rotate
+          shadow-intensity="1"
+          exposure="0.95"
+          style={{ width: "100%", height: "100%", background: "transparent" } as CSSProperties}
+        />
+      ) : (
+        <img src={product.image} alt={alt} loading="lazy" />
+      )}
+      {product.model && (
+        <button
+          type="button"
+          className="it-3d-toggle"
+          onClick={() => setView3d((v) => !v)}
+          aria-pressed={showModel}
+        >
+          {showModel ? <ImageIcon size={14} /> : <Box size={14} />}
+          {showModel ? "Photo" : "View in 3D"}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function LandingPage() {
-  const navigate = useNavigate();
-  const { items, count, add, remove } = useCart();
   const { scrolled, active } = useScrollState();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [cartOpen, setCartOpen] = useState(false);
   const [lightsOn, setLightsOn] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -142,6 +181,7 @@ export function LandingPage() {
   const [shade, setShade] = useState<(typeof SHADE_COLOURS)[number]>(SHADE_COLOURS[0]);
   const [base, setBase] = useState<(typeof BASE_COLOURS)[number]>(BASE_COLOURS[0]);
   const [size, setSize] = useState<(typeof SIZES)[number]>(SIZES[1]);
+  const [customView3d, setCustomView3d] = useState(false);
 
   // Contact form
   const [form, setForm] = useState({ name: "", email: "", topic: "A lamp from the shop", message: "" });
@@ -157,10 +197,7 @@ export function LandingPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMenuOpen(false);
-        setCartOpen(false);
-      }
+      if (e.key === "Escape") setMenuOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -182,14 +219,9 @@ export function LandingPage() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   };
 
-  const addToBag = (product: Product) => {
-    add(product);
-    showToast(`${product.name} added to your bag`);
-  };
-
-  const buyNow = (product: Product) => {
-    add(product);
-    navigate("/cart");
+  const orderOnWhatsApp = (product: Product) => {
+    showToast(BRAND.whatsapp ? `Opening WhatsApp for ${product.name}…` : `Opening Instagram — message us about ${product.name}`);
+    window.open(orderLink(`Hi! I'd like to order the ${product.name} lamp.`), "_blank", "noreferrer");
   };
 
   const goTo = (id: string) => {
@@ -198,19 +230,16 @@ export function LandingPage() {
   };
 
   const requestCustom = () => {
-    setForm((f) => ({
-      ...f,
-      topic: "A custom lamp",
-      message:
-        `Hi! I'd love a custom lamp:\n` +
-        `• Pattern: ${shape.name.replace(" Lamp", "")}\n` +
-        `• Shade colour: ${shade.name}\n` +
-        `• Base colour: ${base.name}\n` +
-        `• Size: ${size}\n\n` +
-        `It's for… `,
-    }));
-    goTo("contact");
-    window.setTimeout(() => document.getElementById("it-message")?.focus({ preventScroll: true }), 700);
+    const message =
+      `Hi! I'd love a custom lamp:\n` +
+      `• Pattern: ${shape.name}\n` +
+      `• Shade colour: ${shade.name}\n` +
+      `• Base colour: ${base.name}\n` +
+      `• Size: ${size}\n\n` +
+      `It's for… `;
+    setForm((f) => ({ ...f, topic: "A custom lamp", message }));
+    showToast(BRAND.whatsapp ? "Opening WhatsApp with your custom lamp…" : "Opening Instagram — tell us about your custom lamp");
+    window.open(orderLink(message), "_blank", "noreferrer");
   };
 
   const sendMessage = (event: FormEvent<HTMLFormElement>) => {
@@ -224,6 +253,7 @@ export function LandingPage() {
   const whatsappHref = BRAND.whatsapp
     ? `https://wa.me/${BRAND.whatsapp}?text=${encodeURIComponent("Hi Itsuki Studio! I'd like to know more about your lamps.")}`
     : "";
+  const whatsappChannelHref = BRAND.whatsappChannel || "";
 
   return (
     <div className={`itsuki ${lightsOn ? "" : "lights-off"}`}>
@@ -253,15 +283,15 @@ export function LandingPage() {
             ))}
           </nav>
           <div className="it-header-actions">
-            <button
-              type="button"
-              className="it-icon-btn it-bag-btn"
-              aria-label={`Open bag, ${count} ${count === 1 ? "item" : "items"}`}
-              onClick={() => setCartOpen(true)}
+            <a
+              className="it-icon-btn it-whatsapp-btn"
+              aria-label={whatsappHref ? "Chat on WhatsApp" : "Message us on Instagram"}
+              href={whatsappHref || BRAND.instagram}
+              target="_blank"
+              rel="noreferrer"
             >
-              <ShoppingBag size={18} />
-              {count > 0 && <span className="it-bag-count">{count}</span>}
-            </button>
+              <MessageCircle size={18} />
+            </a>
             <button
               type="button"
               className="it-icon-btn it-menu-btn"
@@ -376,7 +406,7 @@ export function LandingPage() {
                   data-reveal
                 >
                   <div className="it-card-media">
-                    <img src={product.image} alt={product.alt} loading="lazy" />
+                    <ProductMedia product={product} alt={product.alt} />
                     <span className="it-card-glow" aria-hidden="true" />
                   </div>
                   <div className="it-card-body">
@@ -398,16 +428,8 @@ export function LandingPage() {
                     </ul>
                     <div className="it-card-buy">
                       <p className="it-price">{formatPrice(product.pricePaise)}</p>
-                      <button type="button" className="it-btn it-btn-primary" onClick={() => buyNow(product)}>
-                        Buy now
-                      </button>
-                      <button
-                        type="button"
-                        className="it-btn it-btn-ghost"
-                        aria-label={`Add ${product.name} to bag`}
-                        onClick={() => addToBag(product)}
-                      >
-                        <Plus size={16} /> Add to bag
+                      <button type="button" className="it-btn it-btn-primary" onClick={() => orderOnWhatsApp(product)}>
+                        <MessageCircle size={16} /> Order on WhatsApp
                       </button>
                     </div>
                     <p className="it-card-fine">
@@ -435,8 +457,8 @@ export function LandingPage() {
             </li>
             <li>
               <ShieldCheck size={20} />
-              <strong>Secure checkout</strong>
-              <span>Pay safely online, tracked from studio to door</span>
+              <strong>Simple ordering</strong>
+              <span>Order directly on WhatsApp — no accounts, no fuss</span>
             </li>
             <li>
               <MessageCircle size={20} />
@@ -455,12 +477,36 @@ export function LandingPage() {
                 style={{ "--shade": shade.hex, "--base": base.hex } as CSSProperties}
               >
                 <span className="it-preview-halo" aria-hidden="true" />
-                <img key={shape.id} src={shape.image} alt={`${shape.name} preview`} />
-                <span className="it-preview-tint" aria-hidden="true" />
-                <span className="it-preview-base" aria-hidden="true" />
+                {customView3d && shape.model ? (
+                  <model-viewer
+                    src={shape.model}
+                    alt={`${shape.name} 3D preview`}
+                    camera-controls
+                    auto-rotate
+                    shadow-intensity="1"
+                    style={{ width: "100%", height: "100%", background: "transparent" } as CSSProperties}
+                  />
+                ) : (
+                  <>
+                    <img key={shape.id} src={shape.image} alt={`${shape.name} preview`} />
+                    <span className="it-preview-tint" aria-hidden="true" />
+                    <span className="it-preview-base" aria-hidden="true" />
+                  </>
+                )}
+                {shape.model && (
+                  <button
+                    type="button"
+                    className="it-3d-toggle"
+                    onClick={() => setCustomView3d((v) => !v)}
+                    aria-pressed={customView3d}
+                  >
+                    {customView3d ? <ImageIcon size={14} /> : <Box size={14} />}
+                    {customView3d ? "Photo" : "View in 3D"}
+                  </button>
+                )}
               </div>
               <p className="it-preview-caption">
-                {shape.name.replace(" Lamp", "")} · {shade.name} shade · {base.name} base · {size}
+                {shape.name} · {shade.name} shade · {base.name} base · {size}
               </p>
             </div>
 
@@ -470,7 +516,7 @@ export function LandingPage() {
                 Your lamp, <em>your colours</em>
               </h2>
               <p className="it-lead">
-                Every Itsuki lamp can be printed in the shade and base you want. Build it here and we'll reply with a quote and a preview — no commitment.
+                Every Itsuki lamp can be printed in the shade and base you want. Build it here and send it to us on WhatsApp — no commitment.
               </p>
 
               <fieldset className="it-field">
@@ -484,7 +530,7 @@ export function LandingPage() {
                       aria-pressed={shape.id === p.id}
                       onClick={() => setShape(p)}
                     >
-                      {p.name.replace(" Lamp", "")}
+                      {p.name}
                     </button>
                   ))}
                 </div>
@@ -499,7 +545,7 @@ export function LandingPage() {
                     <button
                       key={c.id}
                       type="button"
-                      className={`it-swatch ${shade.id === c.id ? "is-selected" : ""}`}
+                      className={`it-swatch ${c.id === "transparent" ? "it-swatch-transparent" : ""} ${shade.id === c.id ? "is-selected" : ""}`}
                       style={{ "--c": c.hex } as CSSProperties}
                       aria-label={`${c.name} shade`}
                       aria-pressed={shade.id === c.id}
@@ -546,7 +592,7 @@ export function LandingPage() {
               </fieldset>
 
               <button type="button" className="it-btn it-btn-primary it-btn-wide" onClick={requestCustom}>
-                Request this lamp <ArrowRight size={16} />
+                <MessageCircle size={16} /> Request this lamp on WhatsApp
               </button>
               <p className="it-fine">Preview colours are indicative. Have a totally different idea? Tell us in the message.</p>
             </div>
@@ -564,7 +610,7 @@ export function LandingPage() {
 
           <div className="it-about-grid">
             <div className="it-about-image" data-reveal>
-              <img src="/images/geometric-lamp.jpg" alt="Geometric Itsuki lamp glowing warmly" loading="lazy" />
+              <img src="/images/akari-lamp.jpg" alt="Akari lamp glowing warmly" loading="lazy" />
               <figure className="it-quote">
                 <blockquote>“Light changes how a room feels. We print lamps that make yours feel like home.”</blockquote>
                 <figcaption>— Founder, {BRAND.name}</figcaption>
@@ -635,20 +681,25 @@ export function LandingPage() {
                 Let's make <em>something glow</em>
               </h2>
               <p className="it-lead">
-                A question about a lamp, a custom idea, or a gift for someone special — write to us. You'll hear back from the maker, usually within a
-                day.
+                A question about a lamp, a custom idea, or a gift for someone special — write to us, or order directly on WhatsApp. You'll hear
+                back from the maker, usually within a day.
               </p>
               <div className="it-contact-links">
-                <a href={`mailto:${BRAND.email}`}>
-                  <Mail size={18} /> {BRAND.email}
-                </a>
                 {whatsappHref && (
                   <a href={whatsappHref} target="_blank" rel="noreferrer">
                     <MessageCircle size={18} /> Chat on WhatsApp
                   </a>
                 )}
+                {whatsappChannelHref && (
+                  <a href={whatsappChannelHref} target="_blank" rel="noreferrer">
+                    <MessageCircle size={18} /> Join our WhatsApp channel <ArrowUpRight size={14} />
+                  </a>
+                )}
                 <a href={BRAND.instagram} target="_blank" rel="noreferrer">
                   <Instagram size={18} /> Follow the studio <ArrowUpRight size={14} />
+                </a>
+                <a href={`mailto:${BRAND.email}`}>
+                  <Mail size={18} /> {BRAND.email}
                 </a>
               </div>
             </div>
@@ -738,9 +789,10 @@ export function LandingPage() {
           </nav>
           <div>
             <p>Connect</p>
-            <a href={`mailto:${BRAND.email}`}>Email</a>
             <a href={BRAND.instagram} target="_blank" rel="noreferrer">Instagram</a>
             {whatsappHref && <a href={whatsappHref} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {whatsappChannelHref && <a href={whatsappChannelHref} target="_blank" rel="noreferrer">WhatsApp channel</a>}
+            <a href={`mailto:${BRAND.email}`}>Email</a>
           </div>
         </div>
         <div className="it-footer-word" aria-hidden="true">itsuki</div>
@@ -750,33 +802,21 @@ export function LandingPage() {
         </div>
       </footer>
 
-      {/* ───────── Floating bag bar ───────── */}
-      <div className={`it-bagbar ${count > 0 ? "is-visible" : ""}`} aria-hidden={count === 0}>
+      {/* ───────── Floating order bar ───────── */}
+      <div className="it-bagbar is-visible">
         <span>
-          <ShoppingBag size={16} /> {count} in your bag
+          <MessageCircle size={16} /> Order on WhatsApp
         </span>
-        <button type="button" tabIndex={count > 0 ? 0 : -1} onClick={() => navigate("/cart")}>
-          Checkout <ArrowRight size={15} />
-        </button>
+        <a href={whatsappHref || BRAND.instagram} target="_blank" rel="noreferrer">
+          Chat now <ArrowRight size={15} />
+        </a>
       </div>
 
       {toast && (
         <div className="it-toast" role="status" aria-live="polite">
           <Check size={16} /> {toast}
-          <button type="button" onClick={() => setCartOpen(true)}>
-            View bag
-          </button>
         </div>
       )}
-
-      <CartDrawer
-        open={cartOpen}
-        cart={items.map((line) => ({ ...line.product, quantity: line.quantity }))}
-        cartCount={count}
-        onClose={() => setCartOpen(false)}
-        onRemove={remove}
-        onCheckout={() => navigate("/cart")}
-      />
     </div>
   );
 }

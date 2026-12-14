@@ -1547,3 +1547,51 @@ body.it-lock {
     transform: none;
   }
 }
+
+/* ───────── WhatsApp header icon, 3D toggle, floating order bar as a link, transparent swatch ───────── */
+.it-whatsapp-btn {
+  color: var(--text);
+}
+.it-bagbar a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  font-size: 12px !important;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+.it-3d-toggle {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.6);
+  backdrop-filter: blur(8px);
+  color: var(--paper);
+  font-size: 11px !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 246, 235, 0.25);
+  transition: background 0.3s, border-color 0.3s;
+}
+.it-3d-toggle:hover {
+  background: rgba(20, 16, 12, 0.85);
+  border-color: rgba(255, 246, 235, 0.5);
+}
+.it-swatch-transparent {
+  background: repeating-conic-gradient(#d8d2c4 0% 25%, #f7f4ee 0% 50%) 50% / 10px 10px !important;
+}
+model-viewer {
+  --poster-color: transparent;
+}

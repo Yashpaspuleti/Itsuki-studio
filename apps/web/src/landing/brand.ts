@@ -7,7 +7,9 @@ export const BRAND = {
   email: "hello@itsukistudio.in",
   /** Digits only with country code, e.g. "919876543210". Leave empty to hide the WhatsApp button. */
   whatsapp: "",
-  instagram: "https://instagram.com",
+  /** Link to your WhatsApp Channel (Updates tab). Leave empty to hide the "Join our WhatsApp channel" link. */
+  whatsappChannel: "",
+  instagram: "https://instagram.com/itsukistudio",
   /** Where you ship. Used in the marquee, trust strip and FAQ. */
   shipsTo: "across India",
   /** How long an order takes to print and dispatch. */
@@ -16,18 +18,15 @@ export const BRAND = {
 };
 
 export const SHADE_COLOURS = [
-  { id: "ivory", name: "Warm ivory", hex: "#f4e3c6" },
   { id: "lavender", name: "Lavender", hex: "#c9b2f0" },
-  { id: "blush", name: "Blush", hex: "#f1b9a8" },
-  { id: "sage", name: "Sage", hex: "#b9cfa4" },
-  { id: "sky", name: "Mist blue", hex: "#a9c6e6" },
+  { id: "ocean-blue", name: "Ocean blue", hex: "#5b8cb8" },
+  { id: "white", name: "White", hex: "#f7f4ee" },
+  { id: "transparent", name: "Transparent", hex: "#eef4f3" },
 ] as const;
 
 export const BASE_COLOURS = [
-  { id: "terracotta", name: "Terracotta", hex: "#b4472f" },
-  { id: "charcoal", name: "Charcoal", hex: "#2a2622" },
-  { id: "walnut", name: "Walnut", hex: "#6b4429" },
-  { id: "ivory", name: "Ivory", hex: "#e9dcc6" },
+  { id: "matte-black", name: "Matte black", hex: "#1f1e1c" },
+  { id: "wooden-brown", name: "Wooden brown", hex: "#6b4429" },
 ] as const;
 
 export const SIZES = ["Bedside (≈20 cm)", "Table (≈28 cm)", "Statement (≈36 cm)"] as const;
@@ -39,14 +38,14 @@ export const FAQS = [
   },
   {
     q: "Can I choose my own colours or pattern?",
-    a: "Absolutely — that's what we love doing. Pick a shade, base colour and size in “Make it yours”, or describe your idea in the contact form and we'll reply with a mock-up.",
+    a: "Absolutely — that's what we love doing. Pick a shade, base colour and size in “Make it yours”, or describe your idea on WhatsApp and we'll reply with a mock-up.",
   },
   {
     q: "Is a bulb included, and what light does it give?",
     a: "Each lamp is designed around a warm-white LED bulb, which stays cool to the touch, so the printed shade is safe for everyday use.",
   },
   {
-    q: "Where do you deliver?",
-    a: `We ship ${BRAND.shipsTo}, packed carefully so your lamp arrives the way it left us. Message us for anywhere else.`,
+    q: "Where do you deliver, and how do I order?",
+    a: `We ship ${BRAND.shipsTo}, packed carefully so your lamp arrives the way it left us. We take orders directly on WhatsApp — message us or join our WhatsApp channel to get started.`,
   },
 ];
