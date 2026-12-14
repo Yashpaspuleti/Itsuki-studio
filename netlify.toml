@@ -1,0 +1,26 @@
+[build]
+  base = "apps/web"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Single-page site with no client-side router — this just makes sure a hard refresh
+# or a shared deep link never 404s.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Long-cache the big static assets (3D models + gallery renders) since their filenames
+# only change when you replace the files.
+[[headers]]
+  for = "/models/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/images/gallery/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
