@@ -8,7 +8,13 @@ type ModelViewerAttributes = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTML
   poster?: string;
   ar?: boolean;
   "auto-rotate"?: boolean;
+  "auto-rotate-delay"?: string;
+  "rotation-per-second"?: string;
   "camera-controls"?: boolean;
+  "camera-orbit"?: string;
+  "interaction-prompt"?: string;
+  "disable-zoom"?: boolean;
+  "environment-image"?: string;
   "shadow-intensity"?: string;
   exposure?: string;
 };

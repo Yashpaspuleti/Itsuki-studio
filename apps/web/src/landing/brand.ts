@@ -9,7 +9,7 @@ export const BRAND = {
   whatsapp: "",
   /** Link to your WhatsApp Channel (Updates tab). Leave empty to hide the "Join our WhatsApp channel" link. */
   whatsappChannel: "",
-  instagram: "https://instagram.com/itsukistudio",
+  instagram: "https://www.instagram.com/itsuki_studio_/",
   /** Where you ship. Used in the marquee, trust strip and FAQ. */
   shipsTo: "across India",
   /** How long an order takes to print and dispatch. */
@@ -38,7 +38,7 @@ export const FAQS = [
   },
   {
     q: "Can I choose my own colours or pattern?",
-    a: "Absolutely — that's what we love doing. Pick a shade, base colour and size in “Make it yours”, or describe your idea on WhatsApp and we'll reply with a mock-up.",
+    a: "Absolutely — that's what we love doing. Pick a shade, base colour and size right on the lamp's card in the collection, or describe your idea on WhatsApp and we'll reply with a mock-up.",
   },
   {
     q: "Is a bulb included, and what light does it give?",

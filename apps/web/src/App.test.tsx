@@ -6,7 +6,7 @@ import App from './App';
 describe('Itsuki Studio landing page', () => {
   it('renders the hero, the shop, about and contact sections', () => {
     render(<App/>);
-    expect(screen.getByRole('heading', { level: 1, name: /light, printed for the way you live/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /light, shaped for the way you live/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^kumo$/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^akari$/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /a small studio/i })).toBeInTheDocument();
@@ -21,14 +21,14 @@ describe('Itsuki Studio landing page', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/opening (whatsapp|instagram)/i);
   });
 
-  it('fills the custom lamp request from the builder', async () => {
+  it('lets you customise and order a lamp straight from its card', async () => {
     const user = userEvent.setup();
     render(<App/>);
-    const builder = screen.getByRole('region', { name: /your lamp, your colours/i });
-    await user.click(within(builder).getByRole('button', { name: /ocean blue shade/i }));
-    await user.click(within(builder).getByRole('button', { name: /matte black base/i }));
-    await user.click(within(builder).getByRole('button', { name: /request this lamp on whatsapp/i }));
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    const card = screen.getByRole('heading', { name: /^kumo$/i }).closest('article') as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: /ocean blue shade/i }));
+    await user.click(within(card).getByRole('button', { name: /matte black base/i }));
+    await user.click(within(card).getByRole('button', { name: /order on whatsapp/i }));
+    expect(screen.getByRole('status')).toHaveTextContent(/opening (whatsapp|instagram)/i);
   });
 
   it('confirms a newsletter sign-up', async () => {

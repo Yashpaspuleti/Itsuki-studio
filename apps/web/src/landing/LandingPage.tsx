@@ -20,10 +20,10 @@ import {
   Menu,
   MessageCircle,
   Package,
-  Palette,
   Plus,
   ShieldCheck,
   Sparkles,
+  Truck,
   X,
 } from "lucide-react";
 import { formatPrice, products, type Product } from "../data/products";
@@ -33,7 +33,6 @@ import "./landing.css";
 
 const NAV = [
   { id: "shop", label: "Shop" },
-  { id: "custom", label: "Custom" },
   { id: "about", label: "About" },
   { id: "contact", label: "Contact" },
 ];
@@ -51,6 +50,9 @@ const STORY: Record<string, { mood: string; tone: string }> = {
   "kumo-lamp": { mood: "for slow evenings", tone: "#b79cf0" },
   "akari-lamp": { mood: "for reading corners", tone: "#f2c27b" },
 };
+
+/** The lamp featured in the hero's rotating 3D display. Swap the slug to feature a different piece. */
+const HERO_PRODUCT: Product = products.find((p) => p.slug === "akari-lamp") ?? products[0];
 
 /** A WhatsApp chat link pre-filled with a message about this lamp. Falls back to Instagram if no number is set. */
 function orderLink(message: string): string {
@@ -117,28 +119,90 @@ function useReveal() {
 }
 
 /**
- * Drives a `--parallax-y` CSS variable on an element from scroll position, rAF-throttled,
- * so background media can drift slower than the page for a bit of depth while scrolling.
+ * Tracks the pointer inside an element as normalized -1..1 offsets from its centre and
+ * writes them to --mx/--my custom properties, for a subtle cursor-driven depth effect in
+ * the hero. Left untouched (vars stay at 0) on touch devices and for prefers-reduced-motion.
  */
-function useParallax(ref: RefObject<HTMLElement | null>, strength = 0.25, max = 200) {
+function useHeroPointer(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
     let raf = 0;
-    const update = () => {
+    let nx = 0;
+    let ny = 0;
+    const apply = () => {
       raf = 0;
-      const el = ref.current;
-      if (el) el.style.setProperty("--parallax-y", `${Math.min(window.scrollY * strength, max)}px`);
+      el.style.setProperty("--mx", nx.toFixed(3));
+      el.style.setProperty("--my", ny.toFixed(3));
     };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
+    const onMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+      ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      if (!raf) raf = requestAnimationFrame(apply);
     };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const onLeave = () => {
+      nx = 0;
+      ny = 0;
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
       if (raf) cancelAnimationFrame(raf);
     };
+  }, [ref]);
+}
+
+/**
+ * "Magnetic" hover: nudges an element a few px toward the cursor while it's nearby, and
+ * snaps back on leave — a tasteful, restrained version of the classic awwwards button
+ * micro-interaction. Skipped for touch devices and prefers-reduced-motion, which leaves
+ * the plain CSS :hover/:active states as the fallback.
+ */
+function useMagnetic(ref: RefObject<HTMLElement | null>, strength = 0.3, max = 14) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
+    const onMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const dx = e.clientX - (rect.left + rect.width / 2);
+      const dy = e.clientY - (rect.top + rect.height / 2);
+      const x = Math.max(-max, Math.min(max, dx * strength));
+      const y = Math.max(-max, Math.min(max, dy * strength));
+      el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    };
+    const onLeave = () => {
+      el.style.transform = "";
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
+    return () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
+      el.style.transform = "";
+    };
   }, [ref, strength, max]);
+}
+
+/** True once the OS says to minimise motion; reactive in case the setting changes mid-session. */
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(
+    () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
 }
 
 /** Tracks which nav section is on screen and whether the page has scrolled. */
@@ -219,17 +283,45 @@ function Particles({ count = 22 }: { count?: number }) {
  * "/models/akari.glb") is set — shown by default, with a photo carousel one tap away.
  * Until a model file exists for a lamp, only the photo carousel is shown and the toggle stays hidden.
  */
-function ProductMedia({ product, alt }: { product: Product; alt: string }) {
+function ProductMedia({
+  product,
+  alt,
+  shade,
+  base,
+}: {
+  product: Product;
+  alt: string;
+  shade: (typeof SHADE_COLOURS)[number];
+  base: (typeof BASE_COLOURS)[number];
+}) {
   const [view3d, setView3d] = useState(!!product.model);
   const [photoIndex, setPhotoIndex] = useState(0);
   const showModel = view3d && !!product.model;
   const gallery = product.gallery && product.gallery.length ? product.gallery : [product.image];
+  const modelRef = useRef<any>(null);
+
+  useEffect(() => {
+    // Imperative, not a React `src` prop: a <model-viewer> is a custom element, so React's
+    // property assignment can land before it has upgraded and silently miss (see the hero's
+    // model-viewer above for the full explanation).
+    modelRef.current?.setAttribute("src", product.model ?? "");
+  }, [product.model]);
+
+  // Keep the 3D model's shade/base materials in sync with this card's colour pickers.
+  useEffect(() => {
+    const el = modelRef.current;
+    if (!el) return;
+    const apply = () => tintModel(el, shade.id, shade.hex, base.hex);
+    apply();
+    el.addEventListener("load", apply);
+    return () => el.removeEventListener("load", apply);
+  }, [shade, base]);
 
   return (
     <>
       {showModel ? (
         <model-viewer
-          src={product.model}
+          ref={modelRef}
           alt={alt}
           camera-controls
           auto-rotate
@@ -240,6 +332,8 @@ function ProductMedia({ product, alt }: { product: Product; alt: string }) {
       ) : (
         <>
           <img src={gallery[photoIndex]} alt={alt} loading="lazy" />
+          <span className="it-preview-tint" aria-hidden="true" />
+          <span className="it-preview-base" aria-hidden="true" />
           {gallery.length > 1 && (
             <>
               <button
@@ -290,6 +384,130 @@ function ProductMedia({ product, alt }: { product: Product; alt: string }) {
   );
 }
 
+/**
+ * One lamp's full card in the collection: media, copy, and — inline, right here rather than
+ * in a separate section — its own shade, base and size pickers, each card keeping its own
+ * choice independently.
+ */
+function ProductCard({
+  product,
+  story,
+  index,
+  onOrder,
+}: {
+  product: Product;
+  story?: { mood: string; tone: string };
+  index: number;
+  onOrder: (
+    product: Product,
+    choice: { shade: (typeof SHADE_COLOURS)[number]; base: (typeof BASE_COLOURS)[number]; size: (typeof SIZES)[number] },
+  ) => void;
+}) {
+  const [shade, setShade] = useState<(typeof SHADE_COLOURS)[number]>(SHADE_COLOURS[0]);
+  const [base, setBase] = useState<(typeof BASE_COLOURS)[number]>(BASE_COLOURS[0]);
+  const [size, setSize] = useState<(typeof SIZES)[number]>(SIZES[1]);
+
+  return (
+    <article
+      className="it-card"
+      style={{ "--i": index, "--tone": story?.tone ?? "#f2c27b" } as CSSProperties}
+      onMouseMove={trackSpotlight}
+      data-reveal
+    >
+      <div className="it-card-media" style={{ "--shade": shade.hex, "--base": base.hex } as CSSProperties}>
+        <ProductMedia product={product} alt={product.alt} shade={shade} base={base} />
+        <span className="it-card-glow" aria-hidden="true" />
+      </div>
+      <div className="it-card-body">
+        <div className="it-card-tags">
+          <span className="it-tag it-tag-accent">Made to order</span>
+          <span className="it-tag">0{index + 1}</span>
+        </div>
+        <h3>{product.name}</h3>
+        <p className="it-card-tagline">
+          {product.tagline} <em>{story?.mood}</em>
+        </p>
+        <p className="it-card-desc">{product.description}</p>
+        <ul className="it-card-details">
+          {product.details.map((d) => (
+            <li key={d}>
+              <Check size={14} /> {d}
+            </li>
+          ))}
+        </ul>
+
+        <div className="it-card-customize">
+          <fieldset className="it-field">
+            <legend>
+              Shade colour <span>{shade.name}</span>
+            </legend>
+            <div className="it-swatches">
+              {SHADE_COLOURS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`it-swatch ${c.id === "transparent" ? "it-swatch-transparent" : ""} ${shade.id === c.id ? "is-selected" : ""}`}
+                  style={{ "--c": c.hex } as CSSProperties}
+                  aria-label={`${c.name} shade`}
+                  aria-pressed={shade.id === c.id}
+                  onClick={() => setShade(c)}
+                />
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="it-field">
+            <legend>
+              Base colour <span>{base.name}</span>
+            </legend>
+            <div className="it-swatches">
+              {BASE_COLOURS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`it-swatch ${base.id === c.id ? "is-selected" : ""}`}
+                  style={{ "--c": c.hex } as CSSProperties}
+                  aria-label={`${c.name} base`}
+                  aria-pressed={base.id === c.id}
+                  onClick={() => setBase(c)}
+                />
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="it-field">
+            <legend>Size</legend>
+            <div className="it-chips">
+              {SIZES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`it-chip ${size === s ? "is-selected" : ""}`}
+                  aria-pressed={size === s}
+                  onClick={() => setSize(s)}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="it-card-buy">
+          <p className="it-price">{formatPrice(product.pricePaise)}</p>
+          <button
+            type="button"
+            className="it-btn it-btn-primary"
+            onClick={() => onOrder(product, { shade, base, size })}
+          >
+            <MessageCircle size={16} /> Order on WhatsApp
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export function LandingPage() {
   const { scrolled, active } = useScrollState();
   const atRest = useAtRest();
@@ -313,31 +531,28 @@ export function LandingPage() {
   }, []);
   const bagbarVisible = atRest && !footerVisible;
 
-  const heroMediaRef = useRef<HTMLDivElement>(null);
-  useParallax(heroMediaRef, 0.18, 160);
-
-  // Custom-lamp builder
-  const [shape, setShape] = useState<Product>(products[0]);
-  const [shade, setShade] = useState<(typeof SHADE_COLOURS)[number]>(SHADE_COLOURS[0]);
-  const [base, setBase] = useState<(typeof BASE_COLOURS)[number]>(BASE_COLOURS[0]);
-  const [size, setSize] = useState<(typeof SIZES)[number]>(SIZES[1]);
-  const [customView3d, setCustomView3d] = useState(!!products[0].model);
-  const previewModelRef = useRef<any>(null);
-
-  // Switching pattern: default to the 3D view when that lamp has a model, else the photo.
+  const heroRef = useRef<HTMLElement>(null);
+  useHeroPointer(heroRef);
+  const [heroModelReady, setHeroModelReady] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const heroModelRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    setCustomView3d(!!shape.model);
-  }, [shape]);
-
-  // Keep the 3D preview's shade/base materials in sync with the colour pickers.
-  useEffect(() => {
-    const el = previewModelRef.current;
+    const el = heroModelRef.current;
     if (!el) return;
-    const apply = () => tintModel(el, shade.id, shade.hex, base.hex);
-    apply();
-    el.addEventListener("load", apply);
-    return () => el.removeEventListener("load", apply);
-  }, [shade, base, shape]);
+    // Set imperatively (not as React props): a <model-viewer> is a custom element, so
+    // React's `src` property assignment can land before it has upgraded and silently
+    // miss, and `onLoad` only binds as a real listener for the handful of native
+    // elements React special-cases, never for custom ones.
+    el.setAttribute("src", HERO_PRODUCT.model ?? "");
+    const onLoad = () => setHeroModelReady(true);
+    el.addEventListener("load", onLoad);
+    return () => el.removeEventListener("load", onLoad);
+  }, []);
+  const ctaPrimaryRef = useRef<HTMLAnchorElement>(null);
+  const ctaGhostRef = useRef<HTMLAnchorElement>(null);
+  useMagnetic(ctaPrimaryRef);
+  useMagnetic(ctaGhostRef, 0.3, 10);
+
 
   // Contact form
   const [form, setForm] = useState({ name: "", email: "", topic: "A lamp from the shop", message: "" });
@@ -375,9 +590,15 @@ export function LandingPage() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   };
 
-  const orderOnWhatsApp = (product: Product) => {
+  const orderOnWhatsApp = (
+    product: Product,
+    choice?: { shade: (typeof SHADE_COLOURS)[number]; base: (typeof BASE_COLOURS)[number]; size: (typeof SIZES)[number] },
+  ) => {
+    const details = choice
+      ? `\n• Shade: ${choice.shade.name}\n• Base: ${choice.base.name}\n• Size: ${choice.size}`
+      : "";
     showToast(BRAND.whatsapp ? `Opening WhatsApp for ${product.name}…` : `Opening Instagram — message us about ${product.name}`);
-    window.open(orderLink(`Hi! I'd like to order the ${product.name} lamp.`), "_blank", "noreferrer");
+    window.open(orderLink(`Hi! I'd like to order the ${product.name} lamp.${details}`), "_blank", "noreferrer");
   };
 
   const goTo = (id: string) => {
@@ -385,18 +606,6 @@ export function LandingPage() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
 
-  const requestCustom = () => {
-    const message =
-      `Hi! I'd love a custom lamp:\n` +
-      `• Pattern: ${shape.name}\n` +
-      `• Shade colour: ${shade.name}\n` +
-      `• Base colour: ${base.name}\n` +
-      `• Size: ${size}\n\n` +
-      `It's for… `;
-    setForm((f) => ({ ...f, topic: "A custom lamp", message }));
-    showToast(BRAND.whatsapp ? "Opening WhatsApp with your custom lamp…" : "Opening Instagram — tell us about your custom lamp");
-    window.open(orderLink(message), "_blank", "noreferrer");
-  };
 
   const sendMessage = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -478,35 +687,72 @@ export function LandingPage() {
 
       <main id="top">
         {/* ───────── Hero ───────── */}
-        <section className="it-hero" aria-labelledby="it-hero-title">
-          <div className="it-hero-media" ref={heroMediaRef}>
-            <img src="/images/hero-lamps.jpg" alt="Two glowing Itsuki Studio lamps on a wooden table" />
-          </div>
+        <section className="it-hero" aria-labelledby="it-hero-title" ref={heroRef}>
+          <div className="it-hero-glow it-hero-glow-a" aria-hidden="true" />
+          <div className="it-hero-glow it-hero-glow-b" aria-hidden="true" />
           <Particles />
-          <div className="it-hero-copy">
-            <p className="it-eyebrow it-rise" style={{ "--delay": "0.2s" } as CSSProperties}>
-              Custom 3D-printed lamps
-            </p>
-            <h1 id="it-hero-title" className="it-hero-title">
-              <span className="it-line"><span style={{ "--delay": "0.35s" } as CSSProperties}>Light, printed</span></span>{" "}
-              <span className="it-line"><span style={{ "--delay": "0.5s" } as CSSProperties}>for the way</span></span>{" "}
-              <span className="it-line"><span style={{ "--delay": "0.65s" } as CSSProperties}>you <em>live.</em></span></span>
-            </h1>
-            <p className="it-hero-sub it-rise" style={{ "--delay": "0.9s" } as CSSProperties}>
-              Sculptural lamps designed and printed layer by layer in our small studio — made to order, in the colours you choose.
-            </p>
-            <div className="it-hero-ctas it-rise" style={{ "--delay": "1.05s" } as CSSProperties}>
-              <a className="it-btn it-btn-primary" href="#shop" onClick={(e) => { e.preventDefault(); goTo("shop"); }}>
-                Shop the lamps <ArrowRight size={16} />
-              </a>
-              <a className="it-btn it-btn-ghost" href="#custom" onClick={(e) => { e.preventDefault(); goTo("custom"); }}>
-                Design your own
-              </a>
+          <div className="it-grain" aria-hidden="true" />
+
+          <div className="it-hero-grid">
+            <div className="it-hero-copy">
+              <p className="it-eyebrow it-rise" style={{ "--delay": "0.2s" } as CSSProperties}>
+                Designed to glow differently
+              </p>
+              <h1 id="it-hero-title" className="it-hero-title">
+                <span className="it-line"><span style={{ "--delay": "0.35s" } as CSSProperties}><em>Light,</em></span></span>{" "}
+                <span className="it-line"><span style={{ "--delay": "0.5s" } as CSSProperties}>shaped for the way</span></span>{" "}
+                <span className="it-line"><span style={{ "--delay": "0.65s" } as CSSProperties}>you live.</span></span>
+              </h1>
+              <p className="it-hero-sub it-rise" style={{ "--delay": "0.9s" } as CSSProperties}>
+                Sculptural, 3D-printed lamps that turn an ordinary corner into an ambient one — designed and printed layer by layer in our small studio, made to order in the colours you choose.
+              </p>
+              <div className="it-hero-ctas it-rise" style={{ "--delay": "1.05s" } as CSSProperties}>
+                <a ref={ctaPrimaryRef} className="it-btn it-btn-primary" href="#shop" onClick={(e) => { e.preventDefault(); goTo("shop"); }}>
+                  Explore the Collection <ArrowRight size={16} />
+                </a>
+                <a ref={ctaGhostRef} className="it-btn it-btn-ghost" href="#about" onClick={(e) => { e.preventDefault(); goTo("about"); }}>
+                  Discover Our Craft
+                </a>
+              </div>
+              <p className="it-hero-note it-rise" style={{ "--delay": "1.2s" } as CSSProperties}>
+                <Sparkles size={14} /> From {formatPrice(Math.min(...products.map((p) => p.pricePaise)))} · Made to order in {BRAND.makeTime}
+              </p>
+              <ul className="it-hero-trust it-rise" style={{ "--delay": "1.3s" } as CSSProperties}>
+                <li><Check size={14} /> Made to order</li>
+                <li><Package size={14} /> Designed &amp; printed in our studio</li>
+                <li><Truck size={14} /> Delivery {BRAND.shipsTo}</li>
+                <li><ShieldCheck size={14} /> Secure checkout</li>
+              </ul>
             </div>
-            <p className="it-hero-note it-rise" style={{ "--delay": "1.2s" } as CSSProperties}>
-              <Sparkles size={14} /> From {formatPrice(Math.min(...products.map((p) => p.pricePaise)))} · Made to order in {BRAND.makeTime}
-            </p>
+
+            <div className="it-hero-visual">
+              <div className="it-hero-visual-glow" aria-hidden="true" />
+              {HERO_PRODUCT.model ? (
+                <model-viewer
+                  ref={heroModelRef}
+                  alt={`${HERO_PRODUCT.name} lamp, slowly rotating to show its sculptural form`}
+                  {...(reducedMotion ? {} : { "auto-rotate": true, "auto-rotate-delay": "0", "rotation-per-second": "18deg" })}
+                  camera-orbit="6deg 78deg auto"
+                  interaction-prompt="none"
+                  disable-zoom
+                  shadow-intensity="1.1"
+                  exposure="0.95"
+                  environment-image="neutral"
+                  className={`it-hero-model ${heroModelReady ? "is-ready" : ""}`}
+                  style={{ width: "100%", height: "100%", background: "transparent" } as CSSProperties}
+                />
+              ) : (
+                <img
+                  src={HERO_PRODUCT.image}
+                  alt={HERO_PRODUCT.alt}
+                  className="it-hero-model is-ready"
+                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                />
+              )}
+              <span className="it-hero-visual-tag">{HERO_PRODUCT.name.toUpperCase()} — FEATURED</span>
+            </div>
           </div>
+
           <button type="button" className="it-scroll" onClick={() => goTo("shop")} aria-label="Scroll to the shop">
             <span className="it-scroll-track"><i /></span>
             Scroll
@@ -551,53 +797,9 @@ export function LandingPage() {
           </div>
 
           <div className="it-stack">
-            {products.map((product, i) => {
-              const story = STORY[product.id];
-              return (
-                <article
-                  key={product.id}
-                  className="it-card"
-                  style={{ "--i": i, "--tone": story?.tone ?? "#f2c27b" } as CSSProperties}
-                  onMouseMove={trackSpotlight}
-                  data-reveal
-                >
-                  <div className="it-card-media">
-                    <ProductMedia product={product} alt={product.alt} />
-                    <span className="it-card-glow" aria-hidden="true" />
-                  </div>
-                  <div className="it-card-body">
-                    <div className="it-card-tags">
-                      <span className="it-tag it-tag-accent">Made to order</span>
-                      <span className="it-tag">0{i + 1}</span>
-                    </div>
-                    <h3>{product.name}</h3>
-                    <p className="it-card-tagline">
-                      {product.tagline} <em>{story?.mood}</em>
-                    </p>
-                    <p className="it-card-desc">{product.description}</p>
-                    <ul className="it-card-details">
-                      {product.details.map((d) => (
-                        <li key={d}>
-                          <Check size={14} /> {d}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="it-card-buy">
-                      <p className="it-price">{formatPrice(product.pricePaise)}</p>
-                      <button type="button" className="it-btn it-btn-primary" onClick={() => orderOnWhatsApp(product)}>
-                        <MessageCircle size={16} /> Order on WhatsApp
-                      </button>
-                    </div>
-                    <p className="it-card-fine">
-                      <Palette size={14} /> Want it in another colour?{" "}
-                      <button type="button" className="it-link" onClick={() => { setShape(product); goTo("custom"); }}>
-                        Customise this lamp
-                      </button>
-                    </p>
-                  </div>
-                </article>
-              );
-            })}
+            {products.map((product, i) => (
+              <ProductCard key={product.id} product={product} story={STORY[product.id]} index={i} onOrder={orderOnWhatsApp} />
+            ))}
           </div>
 
           <ul className="it-trust" data-reveal>
@@ -622,139 +824,6 @@ export function LandingPage() {
               <span>Questions answered by the person who prints your lamp</span>
             </li>
           </ul>
-        </section>
-
-        {/* ───────── Custom builder ───────── */}
-        <section id="custom" className="it-section it-custom" aria-labelledby="it-custom-title">
-          <div className="it-custom-grid">
-            <div className="it-custom-preview" data-reveal>
-              <div
-                className="it-preview-frame"
-                style={{ "--shade": shade.hex, "--base": base.hex } as CSSProperties}
-              >
-                <span className="it-preview-halo" aria-hidden="true" />
-                {customView3d && shape.model ? (
-                  <model-viewer
-                    key={shape.id}
-                    ref={previewModelRef}
-                    src={shape.model}
-                    alt={`${shape.name} 3D preview`}
-                    camera-controls
-                    auto-rotate
-                    shadow-intensity="1"
-                    style={{ width: "100%", height: "100%", background: "transparent" } as CSSProperties}
-                  />
-                ) : (
-                  <>
-                    <img key={shape.id} src={shape.image} alt={`${shape.name} preview`} />
-                    <span className="it-preview-tint" aria-hidden="true" />
-                    <span className="it-preview-base" aria-hidden="true" />
-                  </>
-                )}
-                {shape.model && (
-                  <button
-                    type="button"
-                    className="it-3d-toggle"
-                    onClick={() => setCustomView3d((v) => !v)}
-                    aria-pressed={customView3d}
-                  >
-                    {customView3d ? <ImageIcon size={14} /> : <Box size={14} />}
-                    {customView3d ? "Photo" : "View in 3D"}
-                  </button>
-                )}
-              </div>
-              <p className="it-preview-caption">
-                {shape.name} · {shade.name} shade · {base.name} base · {size}
-              </p>
-            </div>
-
-            <div className="it-custom-controls" data-reveal>
-              <p className="it-eyebrow">Make it yours</p>
-              <h2 id="it-custom-title">
-                Your lamp, <em>your colours</em>
-              </h2>
-              <p className="it-lead">
-                Every Itsuki lamp can be printed in the shade and base you want. Build it here and send it to us on WhatsApp — no commitment.
-              </p>
-
-              <fieldset className="it-field">
-                <legend>Pattern</legend>
-                <div className="it-chips">
-                  {products.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`it-chip ${shape.id === p.id ? "is-selected" : ""}`}
-                      aria-pressed={shape.id === p.id}
-                      onClick={() => setShape(p)}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
-              <fieldset className="it-field">
-                <legend>
-                  Shade colour <span>{shade.name}</span>
-                </legend>
-                <div className="it-swatches">
-                  {SHADE_COLOURS.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`it-swatch ${c.id === "transparent" ? "it-swatch-transparent" : ""} ${shade.id === c.id ? "is-selected" : ""}`}
-                      style={{ "--c": c.hex } as CSSProperties}
-                      aria-label={`${c.name} shade`}
-                      aria-pressed={shade.id === c.id}
-                      onClick={() => setShade(c)}
-                    />
-                  ))}
-                </div>
-              </fieldset>
-
-              <fieldset className="it-field">
-                <legend>
-                  Base colour <span>{base.name}</span>
-                </legend>
-                <div className="it-swatches">
-                  {BASE_COLOURS.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`it-swatch ${base.id === c.id ? "is-selected" : ""}`}
-                      style={{ "--c": c.hex } as CSSProperties}
-                      aria-label={`${c.name} base`}
-                      aria-pressed={base.id === c.id}
-                      onClick={() => setBase(c)}
-                    />
-                  ))}
-                </div>
-              </fieldset>
-
-              <fieldset className="it-field">
-                <legend>Size</legend>
-                <div className="it-chips">
-                  {SIZES.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={`it-chip ${size === s ? "is-selected" : ""}`}
-                      aria-pressed={size === s}
-                      onClick={() => setSize(s)}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
-              <button type="button" className="it-btn it-btn-primary it-btn-wide" onClick={requestCustom}>
-                <MessageCircle size={16} /> Request this lamp on WhatsApp
-              </button>
-              <p className="it-fine">Preview colours are indicative. Have a totally different idea? Tell us in the message.</p>
-            </div>
-          </div>
         </section>
 
         {/* ───────── About ───────── */}
